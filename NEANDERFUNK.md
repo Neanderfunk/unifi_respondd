@@ -20,6 +20,7 @@ also einzeln übernehmen oder bei einem Upstream-Update einzeln nachziehen.
 | Mehrere Controller (`controllers`) | weitere Controller neben dem ersten, je mit eigenem Router je Site; fällt einer aus, kommen die APs der anderen trotzdem |
 | Keine Zertifikatswarnung bei `ssl_verify` aus | bewusst abgeschaltete Prüfung (selbstsigniert, hinter einem Tunnel) schreibt nicht mehr je Anfrage eine Warnung ins Log |
 | Modellnamen statt Codes (`model_names`) | "Ubiquiti UniFi AC Mesh" statt "U7MSH", wie dieselbe Hardware mit Gluon heißt; Tabelle `unifi_respondd/modelle.json` aus Ubiquitis Gerätedatenbank, erneuern mit `werkzeug/modelle-erzeugen.py` |
+| Kaputte Anfragen beenden nicht den Dienst | ein Paket, das kein UTF-8 ist, eine Einzelanfrage alten Stils ("nodeinfo" ohne GET) oder ein Fehler beim Beantworten beendete den Prozess; Port 1001 ist auf allen Schnittstellen offen. Jetzt erst die Ankunftsschnittstelle, dann nur "GET ..."; alte Einzelanfragen bleiben unbeantwortet |
 
 Alle neuen Konfigurationsschlüssel sind optional. Ohne sie verhält sich der
 Zweig wie das Original, mit zwei Ausnahmen: APs ohne Koordinaten bekommen

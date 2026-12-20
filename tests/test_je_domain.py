@@ -147,3 +147,60 @@ def test_sendefehler_beendet_nicht_den_dienst():
     c._sock.sendto.side_effect = [OSError(22, "Invalid argument"), None, None]
     c.sendStruct(("fe80::1", 40000, 0, 5), {"nodeinfo": c.getNodeInfos()}, True)
     assert c._sock.sendto.call_count == 3
+
+
+def test_kein_utf8_ergibt_leere_anfrage():
+    """Ein Paket, das kein UTF-8 ist, beendete den Dienst (20.12.2026)."""
+    assert ResponddClient.zerlegen(b"\xff\xfe GET") == []
+    assert ResponddClient.zerlegen(b"GET nodeinfo") == ["GET", "nodeinfo"]
+
+
+def _schleife(c, pakete):
+    """startMulti mit vorgegebenen Paketen durchlaufen, ohne echten Socket."""
+    c._sock = Mock()
+    with patch.object(ResponddClient, "listenMulti",
+                      side_effect=pakete + [StopIteration()]):
+        try:
+            c.startMulti()
+        except StopIteration:
+            pass
+
+
+def test_fremde_schnittstelle_und_alte_einzelanfrage_ohne_antwort():
+    c = _client(APS, cache_seconds=60,
+                interfaces={"bat-33_lvrmo": ["33_lvrmo", "lvrmo-33_lvrmo"]},
+                multicast_port=0, multicast_address="ff02::1")
+    quelle = ("fe80::1", 40000, 0, 5)
+    with patch.object(ResponddClient, "beantworten") as antwort:
+        _schleife(c, [
+            (["GET", "nodeinfo"], quelle, "ens18"),       # oeffentliche Seite
+            (["GET", "nodeinfo"], quelle, None),          # ohne PKTINFO
+            ([], quelle, "bat-33_lvrmo"),                 # kein UTF-8
+            (["nodeinfo"], quelle, "bat-33_lvrmo"),       # alter Stil
+            (["GET", "nodeinfo"], quelle, "bat-33_lvrmo"),
+        ])
+    assert antwort.call_count == 1
+
+
+def test_fehler_in_einer_anfrage_beendet_den_dienst_nicht():
+    c = _client(APS, cache_seconds=60,
+                interfaces={"bat-33_lvrmo": ["33_lvrmo", "lvrmo-33_lvrmo"]},
+                multicast_port=0, multicast_address="ff02::1")
+    quelle = ("fe80::1", 40000, 0, 5)
+    with patch.object(ResponddClient, "beantworten",
+                      side_effect=[ValueError("kaputt"), None]) as antwort:
+        _schleife(c, [
+            (["GET", "nodeinfo"], quelle, "bat-33_lvrmo"),
+            (["GET", "nodeinfo"], quelle, "bat-33_lvrmo"),
+        ])
+    assert antwort.call_count == 2
+
+
+def test_beantworten_schickt_nur_die_eigene_domain():
+    c = _client(APS, cache_seconds=60)
+    c._aps_zeit = 10 ** 12
+    c.beantworten(["GET", "nodeinfo", "unsinn"], ("fe80::1", 40000, 0, 5),
+                  ["lvrno-31_lvrno"])
+    assert c._sock.sendto.call_count == 1
+    knoten = json.loads(zlib.decompress(c._sock.sendto.call_args[0][0], -15))
+    assert knoten["nodeinfo"]["node_id"] == "0cea14000003"

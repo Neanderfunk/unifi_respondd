@@ -472,12 +472,25 @@ class ResponddClient:
                     return None
         return None
 
+    @staticmethod
+    def zerlegen(msg):
+        """Anfrage in Woerter; kein UTF-8 ergibt eine leere Liste.
+
+        Lokaler Zusatz (Neanderfunk): Port 1001 ist auf allen Schnittstellen
+        offen, auch auf der oeffentlichen Adresse. Ein einziges Paket, das
+        kein UTF-8 ist, beendete vorher den Dienst.
+        """
+        try:
+            return str(msg, "UTF-8").split(" ")
+        except UnicodeDecodeError:
+            return []
+
     def listenMulti(self):
         """Wie listenMulticast, liefert zusaetzlich die Ankunftsschnittstelle."""
         msg, ancdata, _flags, sourceAddress = self._sock.recvmsg(
             2048, socket.CMSG_SPACE(20)
         )
-        return str(msg, "UTF-8").split(" "), sourceAddress, self.schnittstelle_aus(ancdata)
+        return self.zerlegen(msg), sourceAddress, self.schnittstelle_aus(ancdata)
 
     def startMulti(self):
         """Auf allen Schnittstellen aus "interfaces" lauschen.
@@ -503,26 +516,35 @@ class ResponddClient:
             msgSplit, sourceAddress, ifname = self.listenMulti()
             if ifname not in schnittstellen:
                 continue
-            self._timeStart = time.time()
-            if self.frische_aps() is None:
+            # Nur "GET <art> ...". Einzelanfragen alten Stils ("nodeinfo")
+            # beendeten den Dienst: merge_node bekommt dort eine Liste statt
+            # eines dict (auch im Original). Sie werden nicht beantwortet.
+            if not msgSplit or msgSplit[0] != "GET":
                 continue
-            nur = self.ids_fuer(schnittstellen[ifname])
-            if not nur:
-                continue
-            responseStruct = {}
-            if msgSplit[0] == "GET":
-                for request in msgSplit[1:]:
-                    responseStruct[request] = self.buildStruct(request)
-                self.sendStruct(sourceAddress, responseStruct, True, nur)
-            else:
-                responseStruct = self.buildStruct(msgSplit[0])
-                self.sendStruct(sourceAddress, responseStruct, False, nur)
-            self._timeStop = time.time()
+            # Eine Anfrage, die schiefgeht, darf den Dienst nicht beenden.
+            try:
+                self.beantworten(msgSplit, sourceAddress, schnittstellen[ifname])
+            except Exception as ex:
+                logger.error("Anfrage von %s: %r" % (sourceAddress[0], ex))
+
+    def beantworten(self, msgSplit, sourceAddress, domains):
+        """Eine Anfrage "GET <art> ..." mit den APs dieser Domains beantworten."""
+        self._timeStart = time.time()
+        if self.frische_aps() is None:
+            return
+        nur = self.ids_fuer(domains)
+        if not nur:
+            return
+        responseStruct = {}
+        for request in msgSplit[1:]:
+            responseStruct[request] = self.buildStruct(request)
+        self.sendStruct(sourceAddress, responseStruct, True, nur)
+        self._timeStop = time.time()
 
     def listenMulticast(self):
         msg, sourceAddress = self._sock.recvfrom(2048)
         logger.info("Using multicast method")
-        msgSplit = str(msg, "UTF-8").split(" ")
+        msgSplit = self.zerlegen(msg) or [""]
 
         return msgSplit, sourceAddress
 
@@ -595,7 +617,7 @@ class ResponddClient:
         elif responseType == "neighbours":
             responseClass = self._neighbours
         else:
-            logger.warning("unknown command: " + responseType)
+            logger.warning("unknown command: %r" % responseType[:64])
             return
 
         return responseClass
