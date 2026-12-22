@@ -119,6 +119,24 @@ def test_controller_fehler_behaelt_alte_daten():
         assert c.frische_aps().accesspoints == APS
 
 
+def test_controller_fehler_nicht_je_anfrage_erneut():
+    """Auch ein Fehlschlag gilt cache_seconds lang, mit und ohne alte Daten."""
+    for alt in (APS, None):
+        c = _client(APS, cache_seconds=60)
+        if alt is None:
+            c._aps = None
+        with patch("unifi_respondd.respondd_client.unifi_client.get_infos",
+                   return_value=None) as holen, \
+             patch("unifi_respondd.respondd_client.time.time") as uhr:
+            uhr.return_value = 1000.0
+            for _ in range(48):          # eine Anfrage je Domain
+                c.frische_aps()
+            assert holen.call_count == 1
+            uhr.return_value = 1061.0
+            c.frische_aps()
+            assert holen.call_count == 2
+
+
 def test_port_wird_geteilt():
     """Zwei Dienste auf demselben Port bekommen beide die Multicast-Anfragen;
     dafuer muessen beide SO_REUSEADDR setzen (mesh-announce tut es)."""

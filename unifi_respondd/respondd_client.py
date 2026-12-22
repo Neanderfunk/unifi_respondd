@@ -442,13 +442,18 @@ class ResponddClient:
     # --- Lokaler Zusatz (Neanderfunk): mehrere Schnittstellen, je Domain gefiltert ---
 
     def frische_aps(self):
-        """Controllerdaten holen, aber hoechstens alle cache_seconds."""
+        """Controllerdaten holen, aber hoechstens alle cache_seconds.
+
+        Das gilt auch nach einem Fehlschlag: ein haengender Controller kostet
+        je Versuch das volle Timeout, und je Domain kommt eine Anfrage. Ohne
+        Pause liefe der Dienst den Anfragen nur noch hinterher.
+        """
         alter = time.time() - self._aps_zeit
-        if self._aps is None or alter >= getattr(self._config, "cache_seconds", 0):
+        if alter >= getattr(self._config, "cache_seconds", 0):
             aps = unifi_client.get_infos()
             if aps is not None:
                 self._aps = aps
-                self._aps_zeit = time.time()
+            self._aps_zeit = time.time()
         return self._aps
 
     def ids_fuer(self, site_codes):
